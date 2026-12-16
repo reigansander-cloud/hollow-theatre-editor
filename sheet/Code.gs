@@ -9,10 +9,11 @@
  *
  * GET  ?key=K                    every page: headers and rows as shown
  * POST {key, fill:[page…]}       builds the coloured pages of a new sheet; a page that already has rows is left alone
+ * POST {key, shelve:[name…], unless:name}   renames pages to "Old …" and moves them to the end, unless a page of that name exists already; may come with fill
  * POST {key, column:{name, before, width}}   adds a column to every page that lacks it, dressed like the one it goes before
  * POST {key, edits:[{tab, row, match:{column, value}, values:{header: text}}]}   row 0 adds a row
  */
-var PAGES = ['Cards', 'Enemies', 'The Nest', 'Masks', 'Terrain', 'Keywords', 'Sandbox'];
+var PAGES = ['Skill Tiles', 'Enemies', 'Terrain', 'Props', 'Action Codex', 'Rules', 'Decisions', 'Tuning'];
 
 function key_() { var p = PropertiesService.getScriptProperties(), k = p.getProperty('EDITOR_KEY'); if (!k) { k = Utilities.getUuid().replace(/-/g, '').slice(0, 16); p.setProperty('EDITOR_KEY', k); } return k; }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
@@ -40,7 +41,7 @@ function doGet(e) {
 function doPost(e) {
   var body; try { body = JSON.parse(e.postData.contents); } catch (x) { return out_({ ok: false, error: 'Could not read what the editor sent.' }); } if (String(body.key || '') !== key_()) return out_({ ok: false, error: 'That key is wrong.' });
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
-  try { var ss = SpreadsheetApp.getActiveSpreadsheet(); if (body.fill) return out_({ ok: true, said: body.fill.map(function (p, i) { return fill_(ss, p, i); }) }); if (body.column) return out_({ ok: true, said: PAGES.map(function (n) { return column_(ss, n, body.column); }) }); var res = (body.edits || []).map(function (d) { try { return apply_(ss, d); } catch (x) { return { ok: false, tab: d.tab, ref: d.ref, error: String(x.message || x) }; } }); SpreadsheetApp.flush(); return out_({ ok: true, results: res }); } finally { lock.releaseLock(); }
+  try { var ss = SpreadsheetApp.getActiveSpreadsheet(); if (body.fill || body.shelve) { var said = []; if (body.shelve && !ss.getSheetByName(body.unless || '')) body.shelve.forEach(function (n) { said.push(shelve_(ss, n)); }); (body.fill || []).forEach(function (p, i) { said.push(fill_(ss, p, i)); }); return out_({ ok: true, said: said }); } if (body.column) return out_({ ok: true, said: PAGES.map(function (n) { return column_(ss, n, body.column); }) }); var res = (body.edits || []).map(function (d) { try { return apply_(ss, d); } catch (x) { return { ok: false, tab: d.tab, ref: d.ref, error: String(x.message || x) }; } }); SpreadsheetApp.flush(); return out_({ ok: true, results: res }); } finally { lock.releaseLock(); }
 }
 function fill_(ss, p, i) {
   if (PAGES.indexOf(p.name) < 0) return p.name + ': not one of this sheet’s pages'; var sh = ss.getSheetByName(p.name), blank = ss.getSheets()[0]; if (!sh) { if (i === 0 && blank.getLastRow() === 0) { sh = blank; sh.setName(p.name); } else sh = ss.insertSheet(p.name, i); } if (sh.getLastRow() > 1) return p.name + ': already has rows, left alone';
@@ -51,6 +52,8 @@ function fill_(ss, p, i) {
   var st = sh.getRange(2, p.headers.indexOf('Status') + 1, sh.getMaxRows() - 1, 1); sh.setConditionalFormatRules([['Good', '#c6e3cb', '#1f5b33'], ['Update', '#fbe3a6', '#7a5200'], ['Delete', '#f3b9b2', '#8a1f17'], ['Idea', '#dcd0f0', '#4a2f86']].map(function (r) { return SpreadsheetApp.newConditionalFormatRule().whenTextEqualTo(r[0]).setBackground(r[1]).setFontColor(r[2]).setBold(true).setRanges([st]).build(); }));
   return p.name + ': ' + p.rows.length + ' rows';
 }
+/** Keeps a page that is no longer used, out of the way and out of the editor. Nothing in it changes. */
+function shelve_(ss, n) { var sh = ss.getSheetByName(n); if (!sh) return n + ': no such page'; var to = 'Old ' + n; if (ss.getSheetByName(to)) return n + ': ' + to + ' exists already, left alone'; sh.setName(to); sh.setTabColor('#999999'); ss.setActiveSheet(sh); ss.moveActiveSheet(ss.getNumSheets()); return n + ': kept as ' + to; }
 function column_(ss, n, c) {
   var sh = ss.getSheetByName(n); if (!sh) return n + ': no such page'; var head = sh.getRange(1, 1, 1, sh.getLastColumn()).getDisplayValues()[0]; if (head.indexOf(c.name) >= 0) return n + ': already there'; var at = head.indexOf(c.before) + 1; if (!at) return n + ': has no ' + c.before + ' column, left alone';
   sh.insertColumnBefore(at); var all = sh.getRange(1, at, sh.getMaxRows(), 1); all.clearDataValidations(); sh.getRange(1, at + 1, sh.getMaxRows(), 1).copyTo(all, SpreadsheetApp.CopyPasteType.PASTE_FORMAT, false); sh.getRange(1, at).setValue(c.name); sh.setColumnWidth(at, Math.round(c.width * 7.2)); return n + ': added';
