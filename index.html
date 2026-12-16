@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Hollow Theatre · Content editor</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="art/heads/player.webp">
+<script>
+  // always the newest editor (the web host keeps old copies for a while otherwise)
+  document.write('<link rel="stylesheet" href="editor.css?v=' + Date.now() + '">');
+</script>
+</head>
+<body>
+<header>
+  <h1>The Hollow Theatre</h1>
+  <nav id="tabs" aria-label="Pages"></nav>
+  <div id="state"><span id="conn">Loading…</span></div>
+  <button id="pull" title="Copy the sheet into the game. It shows the next time the game starts.">Put into the game</button>
+  <button id="link" hidden>Open the sheet</button>
+  <button id="relink" hidden title="Change the link or key this browser uses">Link</button>
+</header>
+<main>
+  <section id="side" aria-label="Rows">
+    <input id="find" type="search" placeholder="Search this page" aria-label="Search this page">
+    <div id="chips"></div>
+    <ul id="list"></ul>
+    <button id="add">Add a row</button>
+  </section>
+  <section id="form" aria-label="Edit"></section>
+  <section id="view" aria-label="Preview"></section>
+</main>
+<dialog id="box"></dialog>
+<div id="toast" role="status"></div>
+<script>document.write('<script src="editor.js?v=' + Date.now() + '"><\/script>');</script>
+</body>
+</html>
