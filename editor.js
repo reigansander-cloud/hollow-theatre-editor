@@ -1,10 +1,10 @@
-// The Hollow Theatre content editor. On the web it reads and writes the Google Sheet directly, with the link and key you paste in once;
-// they are kept in this browser only and are never part of the published site. Served on this computer (Hollow.Console editor) it goes
+// The Hollow Theatre content editor. On the web it reads and writes the Google Sheet directly, with the link and key in sheet_link.js,
+// which the owner chose to publish with the site. Others pasted in under setup() are kept in this browser and used first. Served on this computer (Hollow.Console editor) it goes
 // through that service instead, which holds the key itself.
 'use strict';
 const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const STORE = 'hollow-editor-v1', LINK = 'hollow-editor-link', LOCAL = location.port === '8747', SHEET = 'https://docs.google.com/spreadsheets/d/1UMzL4ZHpfbXvSC1oTN_nLacpihU6cXn4LlKdulvbnP0/edit';
-const linked = () => { try { return JSON.parse(localStorage.getItem(LINK)) || null; } catch { return null; } };
+const own = () => { try { return JSON.parse(localStorage.getItem(LINK)) || null; } catch { return null; } }, linked = () => own() || window.SHEET_LINK || null;
 
 // one colour a page, the same as its tab in Excel
 const PAGES = {
@@ -44,7 +44,7 @@ async function load(quiet) {
   if (!LOCAL && !linked()) { say('bad', 'Not linked yet'); setup(); return; }
   say('busy', 'Loading…');
   try { const j = await call(); S.tabs = j.tabs; S.game = j.game || {}; S.name = j.sheet; S.open = LOCAL ? j.open : SHEET; S.stamp = j.stamp || ''; rebind(); say('ok', 'Linked to ' + j.sheet); draw(); if (!quiet) toast('Loaded the latest from the sheet.'); }
-  catch (e) { if (!LOCAL) { say('bad', e.key ? 'That key no longer works' : 'Can’t reach the sheet'); toast(e.message, true); if (e.key) setup(); return; } say('bad', /fetch/i.test(e.message) ? 'The editor service is not running' : 'Can’t reach the sheet'); toast(/fetch/i.test(e.message) ? 'Can’t reach the sheet. Start Open Editor.bat and reload this page.' : e.message, true); }
+  catch (e) { if (!LOCAL) { say('bad', e.key ? 'That key no longer works' : 'Can’t reach the sheet'); toast(e.message, true); if (e.key) { if (own() && window.SHEET_LINK) { localStorage.removeItem(LINK); return load(quiet); } setup(); } return; } say('bad', /fetch/i.test(e.message) ? 'The editor service is not running' : 'Can’t reach the sheet'); toast(/fetch/i.test(e.message) ? 'Can’t reach the sheet. Start Open Editor.bat and reload this page.' : e.message, true); }
 }
 /** Rows move when someone sorts the sheet: point each draft at the row that still holds the same thing. */
 function rebind() {
@@ -147,4 +147,4 @@ if (!LOCAL) setInterval(async () => {
 }, 25000);
 else setInterval(async () => { if (S.saving || typing() || document.hidden || $('#box').open) return; try { const j = await (await fetch('/api/stamp')).json(); if (S.stamp === '') S.stamp = j.stamp; else if (j.stamp !== S.stamp) await load(true); } catch { /* the service was closed */ } }, 3000);
 window.addEventListener('beforeunload', e => { if (Object.keys(S.drafts).some(r => find(r)?.dirty)) { save(); e.preventDefault(); } });
-$('#pull').hidden = !LOCAL; $('#relink').hidden = LOCAL; recall(); load(true).then(() => { if (Object.keys(S.drafts).length) save(); });
+$('#pull').hidden = !LOCAL; $('#relink').hidden = LOCAL || !!window.SHEET_LINK; recall(); load(true).then(() => { if (Object.keys(S.drafts).length) save(); });
