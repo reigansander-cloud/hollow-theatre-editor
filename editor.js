@@ -147,4 +147,8 @@ if (!LOCAL) setInterval(async () => {
 }, 25000);
 else setInterval(async () => { if (S.saving || typing() || document.hidden || $('#box').open) return; try { const j = await (await fetch('/api/stamp')).json(); if (S.stamp === '') S.stamp = j.stamp; else if (j.stamp !== S.stamp) await load(true); } catch { /* the service was closed */ } }, 3000);
 window.addEventListener('beforeunload', e => { if (Object.keys(S.drafts).some(r => find(r)?.dirty)) { save(); e.preventDefault(); } });
-$('#pull').hidden = !LOCAL; $('#relink').hidden = LOCAL || !!window.SHEET_LINK; recall(); load(true).then(() => { if (Object.keys(S.drafts).length) save(); });
+(async () => {
+  // a browser may still hold an older page that does not load the link and key: fetch them here as well
+  if (!LOCAL && !window.SHEET_LINK) await new Promise(done => { const t = document.createElement('script'); t.src = 'sheet_link.js?v=' + Date.now(); t.onload = t.onerror = done; document.head.append(t); });
+  $('#pull').hidden = !LOCAL; $('#relink').hidden = LOCAL || !!window.SHEET_LINK; recall(); await load(true); if (Object.keys(S.drafts).length) save();
+})();
