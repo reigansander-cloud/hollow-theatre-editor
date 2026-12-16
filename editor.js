@@ -8,7 +8,7 @@ const own = () => { try { return JSON.parse(localStorage.getItem(LINK)) || null;
 // one colour a page, the same as its tab in the sheet
 const PAGES = {
   'Skill Tiles': { color: '#B08A45', one: 'skill tile', about: 'What you can do on your turn. Leave the cooldown blank to use the one on the Tuning page.', chips: 'Origin', line: r => r['In-game description'], img: r => `tiles/${r.ID}` },
-  Enemies: { color: '#98594B', one: 'enemy', about: 'The company. Initiative 1 acts first.', line: r => `Acts ${r.Initiative || '–'} · ${r.HP || 1} HP`, img: r => `figures/${r.ID}` },
+  Enemies: { label: 'Puppets', color: '#98594B', one: 'Puppet', about: 'The company. Initiative 1 acts first.', line: r => `Acts ${r.Initiative || '–'} · ${r.HP || 1} HP`, img: r => `figures/${r.ID}` },
   Terrain: { color: '#526A68', one: 'terrain', about: 'What the ground does.', chips: 'Classification', line: r => r.Classification, img: r => `terrain/${r.ID}` },
   Props: { color: '#8A7150', one: 'prop', about: 'Things that lie about and can be moved.', line: r => r['In-game description'], img: r => `props/${r.ID}` },
   'Action Codex': { color: '#777D4C', one: 'term', about: 'What each capitalized word means, wherever it appears.', chips: 'Category', line: r => r.Category },
@@ -18,11 +18,11 @@ const PAGES = {
 };
 const LONG = new Set(['In-game description', 'Implementation (Claude only)', 'Question to resolve', 'Current treatment (not a finalized new rule)', 'Built as', 'What it does', 'Notes']);
 // how it works where the wording could be read two ways: kept apart from the fields, and never shown in the game
-const CLARIFY = 'Mechanical clarifications';
+const CLARIFY = 'Mechanical clarifications', DIAGRAM = 'Hex diagram', title = tab => PAGES[tab].label || tab;
 const STATUS = { Good: 'matches the game', Update: 'changed, not in the game yet', Idea: 'keep it here, leave it out of the game', Delete: 'take it out of the game' };
-const HINT = { 'Base cooldown': 'your turns until it is ready again; blank uses Tuning', Initiative: '1 acts first, 18 last', ID: 'links the row to its rules and picture', Notes: 'only for you', 'In-game description': 'what the player reads', 'Implementation (Claude only)': 'how Claude builds it; never shown in the game', 'Built as': 'what the game does today', 'Mechanical clarifications': 'How it works where the wording could be read two ways. Never shown in the game.' };
+const HINT = { 'Base cooldown': 'your turns until it is ready again; blank uses Tuning', Initiative: '1 acts first, 18 last', ID: 'links the row to its rules and picture', Notes: 'only for you', 'In-game description': 'what the player reads', 'Implementation (Claude only)': 'how Claude builds it; never shown in the game', 'Built as': 'what the game does today', 'Mechanical clarifications': 'How it works where the wording could be read two ways. Never shown in the game.', 'Hex diagram': 'Show where things stand and what is hit. Never shown in the game.' };
 
-const S = { tabs: {}, page: 'Skill Tiles', ref: null, find: '', chip: '', drafts: {}, saving: false };
+const S = { tabs: {}, page: 'Skill Tiles', tool: 'Puppet', first: null, ref: null, find: '', chip: '', drafts: {}, saving: false };
 let saveTimer, toastTimer;
 
 // ---------------------------------------------------------------- keeping drafts safe
@@ -74,12 +74,12 @@ async function save() {
   } catch (e) { say('bad', 'Not saved yet'); toast(e.message, true); setTimeout(save, 4000); }
   finally { S.saving = false; }
 }
-const typing = () => !!document.activeElement?.closest?.('#form .f');
+const typing = () => !!brush || !!document.activeElement?.closest?.('#form .f, #hexes');
 
 // ---------------------------------------------------------------- drawing
 const pic = p => `art/${p}.webp`;
 function draw() { const p = PAGES[S.page]; document.documentElement.style.setProperty('--page', p.color); tabs(); chips(); if (!find(S.ref) || !S.ref.startsWith(S.page + '#')) S.ref = rows(S.page)[0]?.ref || null; list(); form(); view(); $('#add').textContent = `Add ${/^[aeiou]/.test(p.one) ? 'an' : 'a'} ${p.one}`; $('#link').hidden = !S.open; }
-function tabs() { $('#tabs').innerHTML = Object.entries(PAGES).filter(([n]) => S.tabs[n]).map(([n, p]) => `<button style="--c:${p.color}" data-tab="${n}" ${n === S.page ? 'aria-current="page"' : ''}>${n}<small>${S.tabs[n].rows.length}</small></button>`).join(''); }
+function tabs() { $('#tabs').innerHTML = Object.entries(PAGES).filter(([n]) => S.tabs[n]).map(([n, p]) => `<button style="--c:${p.color}" data-tab="${n}" ${n === S.page ? 'aria-current="page"' : ''}>${title(n)}<small>${S.tabs[n].rows.length}</small></button>`).join(''); }
 function chips() { const p = PAGES[S.page], all = rows(S.page), opts = [...(p.chips ? [...new Set(all.map(r => r.now[p.chips]))].filter(Boolean).sort().map(v => [p.chips, v]) : []), ...['Update', 'Idea', 'Delete'].filter(v => all.some(r => r.now.Status === v)).map(v => ['Status', v])]; $('#chips').innerHTML = opts.map(([h, v]) => `<button data-chip="${h}=${esc(v)}" aria-pressed="${S.chip === `${h}=${v}`}">${esc(v)}</button>`).join(''); }
 function shown() { const q = S.find.toLowerCase(), [h, v] = S.chip.split('='); return rows(S.page).filter(r => (!q || Object.values(r.now).join(' ').toLowerCase().includes(q)) && (!S.chip || r.now[h] === v)); }
 function list() {
@@ -87,19 +87,28 @@ function list() {
 }
 const short = s => String(s || '').length > 44 ? String(s).slice(0, 42) + '…' : s || '';
 function form() {
-  const r = find(S.ref), f = $('#form'), p = PAGES[S.page]; if (!r) { f.innerHTML = `<h2>${S.page}</h2><p>${p.about}</p>`; return; } const t = S.tabs[S.page], heads = t.headers.filter(h => h && h !== 'Status');
+  const r = find(S.ref), f = $('#form'), p = PAGES[S.page], top = f.scrollTop, same = S.shown === S.ref; if (!r) { f.innerHTML = `<h2>${title(S.page)}</h2><p>${p.about}</p>`; return; } const t = S.tabs[S.page], heads = t.headers.filter(h => h && h !== 'Status' && h !== DIAGRAM);
   const field = h => {
     const v = r.now[h] ?? '', lock = h === keyOf(S.page) && r.row > 0, el = LONG.has(h) || h === CLARIFY ? `<textarea id="f-${esc(h)}">${esc(v)}</textarea>` : `<input id="f-${esc(h)}" value="${esc(v)}" ${lock ? 'readonly' : ''}>`;
     return `<div class="f${r.now[h] !== r.base[h] ? ' changed' : ''}" data-h="${esc(h)}"><label for="f-${esc(h)}">${esc(h)}${HINT[h] ? `<i>${HINT[h]}</i>` : ''}</label>${el}<div class="bad">${esc(wrong(r, h) || '')}</div></div>`;
   };
   const small = heads.filter(h => !LONG.has(h) && h !== CLARIFY), long = heads.filter(h => LONG.has(h)); let html = `<h2>${esc(r.now[nameOf(S.page)] || 'Unnamed')}</h2><p>${p.about}</p>`; if (!r.row) html += `<div class="note">Write it out here, then ask Claude to “implement the sheet”. ${S.page === 'Tuning' ? '' : 'A new row does nothing in the game until its rules are built.'}</div>`;
   html += `<div class="f" data-h="Status"><label>Status<i>${STATUS[r.now.Status] || ''}</i></label><div class="pick">${Object.keys(STATUS).map(x => `<button type="button" data-pick="Status" data-v="${x}" aria-pressed="${x === r.now.Status}">${x}</button>`).join('')}</div></div>`;
-  for (let i = 0; i < small.length; i += 2) html += `<div class="row">${small.slice(i, i + 2).map(field).join('')}</div>`; const extra = heads.includes(CLARIFY) ? `<section class="clarify">${field(CLARIFY)}</section>` : ''; f.innerHTML = html + long.filter(h => h !== 'Notes').map(field).join('') + extra + long.filter(h => h === 'Notes').map(field).join(''); f.scrollTop = 0;
+  for (let i = 0; i < small.length; i += 2) html += `<div class="row">${small.slice(i, i + 2).map(field).join('')}</div>`; const extra = heads.includes(CLARIFY) ? `<section class="clarify">${field(CLARIFY)}</section>` : ''; const words = long.filter(h => h !== 'Notes'), pics = t.headers.includes(DIAGRAM) ? '<section id="hexes"></section>' : ''; f.innerHTML = html + words.slice(0, 1).map(field).join('') + pics + words.slice(1).map(field).join('') + extra + long.filter(h => h === 'Notes').map(field).join(''); S.shown = S.ref; S.first = null; hexes(); f.scrollTop = same ? top : 0;
 }
+
+// ---------------------------------------------------------------- the hex diagram
+const art = n => ({ Puppet: pic(S.page === 'Enemies' && n.ID ? 'figures/' + n.ID : 'figures/E01'), You: pic('figures/player'), 'Other Puppet': pic(n.ID === 'E04' ? 'figures/E03' : 'figures/E04'), Box: pic('props/P03'), Trap: pic('props/P02'), Bomb: pic('props/P01') });
+function hexes() {
+  const box = $('#hexes'), r = find(S.ref); if (!box || !r || !window.Diagram) return; const text = r.now[DIAGRAM] || '', d = Diagram.read(text);
+  box.innerHTML = `<h3>${DIAGRAM}<i>${HINT[DIAGRAM]}</i></h3><div class="tools">${Diagram.TOOLS.map(g => `<div role="group" aria-label="${g.group}"><span>${g.group}</span>${g.items.map(([n]) => `<button type="button" data-tool="${n}" aria-pressed="${n === S.tool}">${Diagram.TINT[n] ? `<i style="background:${Diagram.TINT[n]}"></i>` : ''}${n === 'Puppet' && S.page === 'Enemies' ? esc(r.now['Enemy name'] || n) : n}</button>`).join('')}${g.group === 'Change' ? `<button type="button" data-wipe ${text ? '' : 'disabled'}>Clear all</button>` : ''}</div>`).join('')}</div><p class="how">${S.first ? 'Now click where the path ends.' : Diagram.HELP[S.tool] || (Diagram.KIND[S.tool] === 'piece' ? 'Click a tile to place it, and again to take it away. Turn changes which way it faces.' : 'Click or drag over tiles. Click again to take it away.')}</p>${Diagram.svg(d, art(r.now), { live: true, first: S.first })}<p class="words">${esc(text) || 'Nothing on it yet. 0,0 is the centre; the first number counts tiles to the right, the second counts rows down.'}</p>`;
+}
+function mark(q, r, paint) { const row = find(S.ref); if (!row) return; const d = Diagram.read(row.now[DIAGRAM]), was = Diagram.write(d); S.first = Diagram.use(d, S.tool, q, r, S.first, paint); const now = Diagram.write(d); if (now !== was) set(S.ref, DIAGRAM, now); hexes(); }
+
 function view() {
   const r = find(S.ref), v = $('#view'); if (!r) { v.innerHTML = ''; return; } const n = r.now, p = PAGES[S.page], text = n['In-game description'] ?? n['Built as'] ?? n['What it does'] ?? '', name = n[nameOf(S.page)] || 'Unnamed';
-  if (S.page === 'Skill Tiles') { v.innerHTML = `<div class="tile"><img src="${pic(p.img(n))}" alt="" onerror="this.style.visibility='hidden'"><b>${esc(name)}</b></div><div class="pop"><h3>${esc(name)}</h3><div class="sub">${n['Base cooldown'] === '' ? 'Cooldown from Tuning' : n['Base cooldown'] === '0' ? 'No cooldown' : 'Cooldown: ' + esc(n['Base cooldown'])}</div><hr><p>${esc(text)}</p></div>`; return; }
-  const sub = S.page === 'Enemies' ? `Acts ${n.Initiative || '–'} · ${n.HP || 1} HP` : n.Classification || n.Category || n.Value || ''; v.innerHTML = `${p.img && S.page !== 'Terrain' ? `<div class="plinth"><img src="${pic(p.img(n))}" alt="" onerror="this.parentNode.remove()"></div>` : ''}<div class="pop"><h3>${esc(name)}</h3><div class="sub">${esc(sub)}</div><hr><p>${esc(text) || '<span class="empty">Nothing written yet.</span>'}</p></div>`;
+  const d = window.Diagram && Diagram.read(n[DIAGRAM]), shown = d && !Diagram.empty(d) ? Diagram.svg(d, art(n)) : ''; if (S.page === 'Skill Tiles') { v.innerHTML = `<div class="tile"><img src="${pic(p.img(n))}" alt="" onerror="this.style.visibility='hidden'"><b>${esc(name)}</b></div><div class="pop"><h3>${esc(name)}</h3><div class="sub">${n['Base cooldown'] === '' ? 'Cooldown from Tuning' : n['Base cooldown'] === '0' ? 'No cooldown' : 'Cooldown: ' + esc(n['Base cooldown'])}</div><hr><p>${esc(text)}</p></div>${shown}`; return; }
+  const sub = S.page === 'Enemies' ? `Acts ${n.Initiative || '–'} · ${n.HP || 1} HP` : n.Classification || n.Category || n.Value || ''; v.innerHTML = `${p.img ? `<div class="plinth"><img src="${pic(p.img(n))}" alt="" onerror="this.parentNode.remove()"></div>` : ''}<div class="pop"><h3>${esc(name)}</h3><div class="sub">${esc(sub)}</div><hr><p>${esc(text) || '<span class="empty">Nothing written yet.</span>'}</p></div>${shown}`;
 }
 function say(kind, text) { const c = $('#conn'); c.className = kind; c.textContent = text; }
 function toast(m, bad) { const t = $('#toast'); t.textContent = m; t.className = 'show' + (bad ? ' bad' : ''); clearTimeout(toastTimer); toastTimer = setTimeout(() => t.className = '', bad ? 7000 : 2600); }
@@ -120,12 +129,22 @@ document.addEventListener('click', async e => {
   else if (b = q('[data-chip]')) { S.chip = S.chip === b.dataset.chip ? '' : b.dataset.chip; chips(); list(); }
   else if (b = q('#list [data-ref]')) { S.ref = b.dataset.ref; list(); form(); view(); }
   else if (b = q('[data-pick]')) { set(S.ref, b.dataset.pick, b.dataset.v); b.parentElement.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); }
+  else if (b = q('[data-tool]')) { S.tool = b.dataset.tool; S.first = null; hexes(); document.querySelector(`[data-tool="${S.tool}"]`)?.focus(); }
+  else if (q('[data-wipe]')) { S.first = null; set(S.ref, DIAGRAM, ''); hexes(); }
   else if (q('#add')) { const ref = `${S.page}#new${Date.now()}`; S.drafts[ref] = { tab: S.page, row: 0, match: null, values: {} }; S.chip = S.find = $('#find').value = ''; S.ref = ref; chips(); list(); form(); view(); document.querySelector('#form .f input:not([readonly])')?.focus(); $('#list [aria-selected=true]')?.scrollIntoView({ block: 'nearest' }); }
   else if (q('#relink')) setup();
   else if (q('#link')) window.open(S.open, '_blank', 'noopener');
   else if (q('[data-close]')) $('#box').close();
 });
 document.addEventListener('input', e => { if (e.target.id === 'find') { S.find = e.target.value; list(); return; } const f = e.target.closest('#form .f'); if (f) set(S.ref, f.dataset.h, e.target.value); });
+// painting: press and drag for marks and ground; a press alone does everything else
+let brush = null; const under = e => document.elementFromPoint(e.clientX, e.clientY)?.closest?.('#hexes .hx');
+document.addEventListener('pointerdown', e => { const h = e.button ? null : e.target.closest?.('#hexes .hx'); if (!h) return; e.preventDefault(); brush = new Set([h.dataset.q + ',' + h.dataset.r]); mark(+h.dataset.q, +h.dataset.r); });
+document.addEventListener('pointermove', e => { if (!brush || !['mark', 'ground', 'erase'].includes(Diagram.KIND[S.tool])) return; const h = under(e), at = h && h.dataset.q + ',' + h.dataset.r; if (!h || brush.has(at)) return; brush.add(at); mark(+h.dataset.q, +h.dataset.r, true); });
+for (const n of ['pointerup', 'pointercancel']) document.addEventListener(n, () => brush = null);
+document.addEventListener('keydown', e => {
+  const h = e.target.closest?.('#hexes .hx'); if (!h) return; let q = +h.dataset.q, r = +h.dataset.r; const go = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [r % 2 ? -1 : 0, 1], ArrowUp: [r % 2 ? 0 : 1, -1] }[e.key]; if (e.key === 'Enter' || e.key === ' ') mark(q, r); else if (go && Diagram.on(q + go[0], r + go[1])) { q += go[0]; r += go[1]; } else if (!go) return; e.preventDefault(); document.querySelector(`#hexes .hx[data-q="${q}"][data-r="${r}"]`)?.focus();
+});
 document.addEventListener('submit', e => { if (e.target.id === 'linkform') { e.preventDefault(); connect(); } });
 document.addEventListener('keydown', e => { const li = e.target.closest?.('#list li'); if (!li) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); li.click(); } const to = e.key === 'ArrowDown' ? li.nextElementSibling : e.key === 'ArrowUp' ? li.previousElementSibling : null; if (to) { e.preventDefault(); const ref = to.dataset.ref; to.click(); document.querySelector(`#list [data-ref="${CSS.escape(ref)}"]`)?.focus(); } });
 // edits made in the sheet itself show up here by themselves
@@ -137,5 +156,6 @@ window.addEventListener('beforeunload', e => { if (Object.keys(S.drafts).some(r 
 (async () => {
   // a browser may still hold an older page that does not load the link and key: fetch them here as well
   if (!window.SHEET_LINK) await new Promise(done => { const t = document.createElement('script'); t.src = 'sheet_link.js?v=' + Date.now(); t.onload = t.onerror = done; document.head.append(t); });
+  if (!window.Diagram) await new Promise(done => { const t = document.createElement('script'); t.src = 'diagram.js?v=' + Date.now(); t.onload = t.onerror = done; document.head.append(t); });
   $('#relink').hidden = !!window.SHEET_LINK; recall(); await load(true); if (Object.keys(S.drafts).length) save();
 })();

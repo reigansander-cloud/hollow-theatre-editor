@@ -10,7 +10,7 @@
  * GET  ?key=K                    every page: headers and rows as shown
  * POST {key, fill:[page…]}       builds the coloured pages of a new sheet; a page that already has rows is left alone
  * POST {key, shelve:[name…], unless:name}   renames pages to "Old …" and moves them to the end, unless a page of that name exists already; may come with fill
- * POST {key, column:{name, before, width}}   adds a column to every page that lacks it, dressed like the one it goes before
+ * POST {key, column:{name, before, width, pages}}   adds a column to the pages named (or every page) that lack it, dressed like the one it goes before
  * POST {key, edits:[{tab, row, match:{column, value}, values:{header: text}}]}   row 0 adds a row
  */
 var PAGES = ['Skill Tiles', 'Enemies', 'Terrain', 'Props', 'Action Codex', 'Rules', 'Decisions', 'Tuning'];
@@ -41,7 +41,7 @@ function doGet(e) {
 function doPost(e) {
   var body; try { body = JSON.parse(e.postData.contents); } catch (x) { return out_({ ok: false, error: 'Could not read what the editor sent.' }); } if (String(body.key || '') !== key_()) return out_({ ok: false, error: 'That key is wrong.' });
   var lock = LockService.getScriptLock(); lock.waitLock(20000);
-  try { var ss = SpreadsheetApp.getActiveSpreadsheet(); if (body.fill || body.shelve) { var said = []; if (body.shelve && !ss.getSheetByName(body.unless || '')) body.shelve.forEach(function (n) { said.push(shelve_(ss, n)); }); (body.fill || []).forEach(function (p, i) { said.push(fill_(ss, p, i)); }); return out_({ ok: true, said: said }); } if (body.column) return out_({ ok: true, said: PAGES.map(function (n) { return column_(ss, n, body.column); }) }); var res = (body.edits || []).map(function (d) { try { return apply_(ss, d); } catch (x) { return { ok: false, tab: d.tab, ref: d.ref, error: String(x.message || x) }; } }); SpreadsheetApp.flush(); return out_({ ok: true, results: res }); } finally { lock.releaseLock(); }
+  try { var ss = SpreadsheetApp.getActiveSpreadsheet(); if (body.fill || body.shelve) { var said = []; if (body.shelve && !ss.getSheetByName(body.unless || '')) body.shelve.forEach(function (n) { said.push(shelve_(ss, n)); }); (body.fill || []).forEach(function (p, i) { said.push(fill_(ss, p, i)); }); return out_({ ok: true, said: said }); } if (body.column) return out_({ ok: true, said: PAGES.filter(function (n) { return !body.column.pages || body.column.pages.indexOf(n) >= 0; }).map(function (n) { return column_(ss, n, body.column); }) }); var res = (body.edits || []).map(function (d) { try { return apply_(ss, d); } catch (x) { return { ok: false, tab: d.tab, ref: d.ref, error: String(x.message || x) }; } }); SpreadsheetApp.flush(); return out_({ ok: true, results: res }); } finally { lock.releaseLock(); }
 }
 function fill_(ss, p, i) {
   if (PAGES.indexOf(p.name) < 0) return p.name + ': not one of this sheet’s pages'; var sh = ss.getSheetByName(p.name), blank = ss.getSheets()[0]; if (!sh) { if (i === 0 && blank.getLastRow() === 0) { sh = blank; sh.setName(p.name); } else sh = ss.insertSheet(p.name, i); } if (sh.getLastRow() > 1) return p.name + ': already has rows, left alone';
