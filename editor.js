@@ -7,7 +7,7 @@ const own = () => { try { return JSON.parse(localStorage.getItem(LINK)) || null;
 
 // one colour a page, the same as its tab in the sheet
 const PAGES = {
-  'Skill Tiles': { color: '#B08A45', one: 'skill tile', about: 'What you can do on your turn. Leave the cooldown blank to use the one on the Tuning page.', chips: 'Origin', line: r => r['In-game description'], img: r => `tiles/${r.ID}` },
+  'Skill Tiles': { color: '#B08A45', one: 'skill tile', about: 'What you can do on your turn.', chips: 'Origin', line: r => r['In-game description'], img: r => `tiles/${r.ID}` },
   Enemies: { label: 'Puppets', color: '#98594B', one: 'Puppet', about: 'The company. Initiative 1 acts first.', line: r => `Acts ${r.Initiative || '–'} · ${r.HP || 1} HP`, img: r => `figures/${r.ID}` },
   Terrain: { color: '#526A68', one: 'terrain', about: 'What the ground does.', chips: 'Classification', line: r => r.Classification, img: r => `terrain/${r.ID}` },
   Props: { color: '#8A7150', one: 'prop', about: 'Things that lie about and can be moved.', line: r => r['In-game description'], img: r => `props/${r.ID}` },
@@ -20,7 +20,7 @@ const LONG = new Set(['In-game description', 'Implementation (Claude only)', 'Qu
 // how it works where the wording could be read two ways: kept apart from the fields, and never shown in the game
 const CLARIFY = 'Mechanical clarifications', DIAGRAM = 'Hex diagram', title = tab => PAGES[tab].label || tab;
 const STATUS = { Good: 'matches the game', Update: 'changed, not in the game yet', Idea: 'keep it here, leave it out of the game', Delete: 'take it out of the game' };
-const HINT = { 'Base cooldown': 'your turns until it is ready again; blank uses Tuning', Initiative: '1 acts first, 18 last', ID: 'links the row to its rules and picture', Notes: 'only for you', 'In-game description': 'what the player reads', 'Implementation (Claude only)': 'how Claude builds it; never shown in the game', 'Built as': 'what the game does today', 'Mechanical clarifications': 'How it works where the wording could be read two ways. Never shown in the game.', 'Hex diagram': 'Show where things stand and what is hit. Never shown in the game.' };
+const HINT = { Initiative: '1 acts first, 18 last', ID: 'links the row to its rules and picture', Notes: 'only for you', 'In-game description': 'what the player reads', 'Implementation (Claude only)': 'how Claude builds it; never shown in the game', 'Built as': 'what the game does today', 'Mechanical clarifications': 'How it works where the wording could be read two ways. Never shown in the game.', 'Hex diagram': 'Show where things stand and what is hit. Never shown in the game.' };
 
 const S = { tabs: {}, page: 'Skill Tiles', tool: 'Puppet', first: null, ref: null, find: '', chip: '', drafts: {}, saving: false };
 let saveTimer, toastTimer;
@@ -58,7 +58,7 @@ function set(ref, h, v) {
   const r = find(ref); if (!r) return; const d = S.drafts[ref] ??= { tab: r.tab, row: r.row, match: r.row ? { column: keyOf(r.tab), value: r.base[keyOf(r.tab)] } : null, values: {} }; d.values[h] = v; remember();
   const now = find(ref); const box = document.querySelector(`.f[data-h="${CSS.escape(h)}"]`); if (box) { box.classList.toggle('changed', v !== (now.base[h] ?? '')); const b = box.querySelector('.bad'); if (b) b.textContent = wrong(now, h) || ''; } if (h === nameOf(r.tab)) $('#form h2').textContent = v || 'Unnamed'; list(); view(); clearTimeout(saveTimer); saveTimer = setTimeout(save, 1100);
 }
-function wrong(r, h) { const v = (r.now[h] || '').trim(); if (v && ['Base cooldown', 'Initiative', 'HP'].includes(h) && !(/^\d+$/.test(v) && (+v > 0 || h === 'Base cooldown'))) return 'This should be a whole number.'; return ''; }
+function wrong(r, h) { const v = (r.now[h] || '').trim(); if (v && ['Initiative', 'HP'].includes(h) && !(/^\d+$/.test(v) && +v > 0)) return 'This should be a whole number.'; return ''; }
 
 async function save() {
   if (S.saving) return; const dirty = Object.entries(S.drafts).filter(([ref]) => find(ref)?.dirty); if (!dirty.length) return; S.saving = true; say('busy', 'Saving…');
@@ -87,7 +87,7 @@ function list() {
 }
 const short = s => String(s || '').length > 44 ? String(s).slice(0, 42) + '…' : s || '';
 function form() {
-  const r = find(S.ref), f = $('#form'), p = PAGES[S.page], top = f.scrollTop, same = S.shown === S.ref; if (!r) { f.innerHTML = `<h2>${title(S.page)}</h2><p>${p.about}</p>`; return; } const t = S.tabs[S.page], heads = t.headers.filter(h => h && h !== 'Status' && h !== DIAGRAM);
+  const r = find(S.ref), f = $('#form'), p = PAGES[S.page], top = f.scrollTop, same = S.shown === S.ref; if (!r) { f.innerHTML = `<h2>${title(S.page)}</h2><p>${p.about}</p>`; return; } const t = S.tabs[S.page], heads = t.headers.filter(h => h && h !== 'Status' && h !== DIAGRAM && h !== 'Base cooldown');
   const field = h => {
     const v = r.now[h] ?? '', lock = h === keyOf(S.page) && r.row > 0, el = LONG.has(h) || h === CLARIFY ? `<textarea id="f-${esc(h)}">${esc(v)}</textarea>` : `<input id="f-${esc(h)}" value="${esc(v)}" ${lock ? 'readonly' : ''}>`;
     return `<div class="f${r.now[h] !== r.base[h] ? ' changed' : ''}" data-h="${esc(h)}"><label for="f-${esc(h)}">${esc(h)}${HINT[h] ? `<i>${HINT[h]}</i>` : ''}</label>${el}<div class="bad">${esc(wrong(r, h) || '')}</div></div>`;
@@ -107,7 +107,7 @@ function mark(q, r, paint) { const row = find(S.ref); if (!row) return; const d 
 
 function view() {
   const r = find(S.ref), v = $('#view'); if (!r) { v.innerHTML = ''; return; } const n = r.now, p = PAGES[S.page], text = n['In-game description'] ?? n['Built as'] ?? n['What it does'] ?? '', name = n[nameOf(S.page)] || 'Unnamed';
-  const d = window.Diagram && Diagram.read(n[DIAGRAM]), shown = d && !Diagram.empty(d) ? Diagram.svg(d, art(n)) : ''; if (S.page === 'Skill Tiles') { v.innerHTML = `<div class="tile"><img src="${pic(p.img(n))}" alt="" onerror="this.style.visibility='hidden'"><b>${esc(name)}</b></div><div class="pop"><h3>${esc(name)}</h3><div class="sub">${n['Base cooldown'] === '' ? 'Cooldown from Tuning' : n['Base cooldown'] === '0' ? 'No cooldown' : 'Cooldown: ' + esc(n['Base cooldown'])}</div><hr><p>${esc(text)}</p></div>${shown}`; return; }
+  const d = window.Diagram && Diagram.read(n[DIAGRAM]), shown = d && !Diagram.empty(d) ? Diagram.svg(d, art(n)) : ''; if (S.page === 'Skill Tiles') { v.innerHTML = `<div class="tile"><img src="${pic(p.img(n))}" alt="" onerror="this.style.visibility='hidden'"><b>${esc(name)}</b></div><div class="pop"><h3>${esc(name)}</h3><hr><p>${esc(text)}</p></div>${shown}`; return; }
   const sub = S.page === 'Enemies' ? `Acts ${n.Initiative || '–'} · ${n.HP || 1} HP` : n.Classification || n.Category || n.Value || ''; v.innerHTML = `${p.img ? `<div class="plinth"><img src="${pic(p.img(n))}" alt="" onerror="this.parentNode.remove()"></div>` : ''}<div class="pop"><h3>${esc(name)}</h3><div class="sub">${esc(sub)}</div><hr><p>${esc(text) || '<span class="empty">Nothing written yet.</span>'}</p></div>${shown}`;
 }
 function say(kind, text) { const c = $('#conn'); c.className = kind; c.textContent = text; }
