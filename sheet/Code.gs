@@ -13,7 +13,7 @@
  * POST {key, column:{name, before, width, pages}}   adds a column to the pages named (or every page) that lack it, dressed like the one it goes before
  * POST {key, edits:[{tab, row, match:{column, value}, values:{header: text}}]}   row 0 adds a row
  */
-var PAGES = ['Cards', 'Enemies', 'Terrain', 'Props', 'Action Codex', 'Rules', 'Decisions', 'Tuning'];
+var PAGES = ['Cards', 'Enemies', 'Encounters', 'Bosses', 'Terrain', 'Props', 'Action Codex', 'Rules', 'Decisions', 'Tuning'];
 
 function key_() { var p = PropertiesService.getScriptProperties(), k = p.getProperty('EDITOR_KEY'); if (!k) { k = Utilities.getUuid().replace(/-/g, '').slice(0, 16); p.setProperty('EDITOR_KEY', k); } return k; }
 function out_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
